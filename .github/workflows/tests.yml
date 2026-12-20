@@ -1,0 +1,141 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            machine: arm64
+            arch: arm64
+            go_sha256: fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0
+          - runner: macos-15-intel
+            machine: x86_64
+            arch: amd64
+            go_sha256: 830cfc7aa9cac957f03908131bee2a0e0e5d5b22f1596e2b5dcdd8740e1ee597
+    env:
+      GOTOOLCHAIN: local
+      GOENV: "off"
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify native Go toolchain
+        shell: bash
+        env:
+          EXPECTED_MACHINE: ${{ matrix.machine }}
+          PACKAGE_ARCH: ${{ matrix.arch }}
+          GO_SHA256: ${{ matrix.go_sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_MACHINE"
+          version=$(sed -nE 's/^go ([0-9]+\.[0-9]+\.[0-9]+)$/go\1/p' go.mod)
+          test -n "$version"
+          tool_dir="$RUNNER_TEMP/pipej-toolchain"
+          mkdir "$tool_dir"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            "https://go.dev/dl/$version.darwin-$PACKAGE_ARCH.tar.gz" -o "$tool_dir/go.tar.gz"
+          printf '%s  %s\n' "$GO_SHA256" "$tool_dir/go.tar.gz" | shasum -a 256 -c
+          tar -xzf "$tool_dir/go.tar.gz" -C "$tool_dir"
+          test "$("$tool_dir/go/bin/go" env GOVERSION)" = "$version"
+          printf '%s\n' "$tool_dir/go/bin" >> "$GITHUB_PATH"
+      - name: Module, race and source export checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          go mod download
+          go mod verify
+          go vet ./...
+          go test -race -v -count=1 -timeout=180s ./...
+          python3 -B tests/source_export_test.py
+          bash -n install.sh
+          bash -n install-online.sh
+          bash -n scripts/build-release.sh
+          bash -n scripts/render-homebrew.sh
+          sh -n scripts/build-macos.sh
+      - name: Build and verify native installer
+        shell: bash
+        env:
+          PACKAGE_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/pipej-packages"
+          ./scripts/build-release.sh "$output"
+          (cd "$output" && shasum -a 256 -c SHA256SUMS && cat SHA256SUMS)
+          version=$(sed -nE 's/^[[:space:]]*version = "([^"]+)"$/\1/p' cmd/pipej/main.go)
+          test -n "$version"
+          archive="$output/pipej-$version-darwin-$PACKAGE_ARCH.tar.gz"
+          checksum=$(shasum -a 256 < "$archive" | cut -d' ' -f1)
+          scratch=$(mktemp -d /private/tmp/pipej-ci.XXXXXXXX)
+          /bin/bash "$output/install.sh" install --archive "$archive" --sha256 "$checksum" \
+            --version "$version" --prefix "$scratch"
+          test "$("$scratch/bin/pipej" version)" = "$version"
+          cmp LICENSE "$scratch/share/pipej/releases/$version/LICENSE"
+          /bin/bash "$output/install.sh" uninstall --prefix "$scratch"
+          test ! -e "$scratch/bin/pipej"
+
+      - name: Verify the pinned online installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          /bin/bash ./install-online.sh --help
+          if /bin/bash ./install-online.sh --prefix relative; then
+            exit 1
+          else
+            test "$?" = 2
+          fi
+          scratch=$(mktemp -d /private/tmp/pipej-online-ci.XXXXXXXX)
+          mkdir -m 700 "$scratch/home"
+          # Exercise the piped invocation without flags and its default prefix.
+          /bin/cat ./install-online.sh | HOME="$scratch/home" /bin/bash
+          test "$("$scratch/home/.local/bin/pipej" version)" = "0.1.0"
+          HOME="$scratch/home" /bin/bash ./install.sh uninstall
+          test ! -e "$scratch/home/.local/bin/pipej"
+
+          # Exercise the public helper's explicit prefix on the same host.
+          /bin/cat ./install-online.sh | HOME="$scratch/home" /bin/bash -s -- --prefix "$scratch/custom"
+          test "$("$scratch/custom/bin/pipej" version)" = "0.1.0"
+          HOME="$scratch/home" /bin/bash ./install.sh uninstall --prefix "$scratch/custom"
+          test ! -e "$scratch/custom/bin/pipej"
+
+          # Replace only the expected hashes in disposable test copies. Neither
+          # a rejected installer nor a rejected archive may activate pipej.
+          zero=$(printf '%064d' 0)
+          sed -E "s/local installer_sha=[0-9a-f]{64}/local installer_sha=$zero/" install-online.sh > "$scratch/bad-installer.sh"
+          sed -E "s/archive_sha=[0-9a-f]{64}/archive_sha=$zero/" install-online.sh > "$scratch/bad-archive.sh"
+          for variant in installer archive; do
+            if HOME="$scratch/home" /bin/bash "$scratch/bad-$variant.sh" --prefix "$scratch/rejected" > "$scratch/$variant.log" 2>&1; then
+              echo "Unexpected acceptance of a bad $variant checksum" >&2
+              exit 1
+            fi
+            grep -F 'SHA-256 verification failed:' "$scratch/$variant.log"
+            test ! -e "$scratch/rejected/bin/pipej"
+          done
+
+          # The bootstrap must preserve PATH so a separate installation or
+          # foreign command is rejected by the existing installer.
+          mkdir -m 700 "$scratch/foreign"
+          printf '#!/bin/sh\nprintf "foreign command\\n"\n' > "$scratch/foreign/pipej"
+          chmod 700 "$scratch/foreign/pipej"
+          expected=$(shasum -a 256 "$scratch/foreign/pipej")
+          if HOME="$scratch/home" PATH="$scratch/foreign:$PATH" /bin/bash ./install-online.sh --prefix "$scratch/rejected-foreign" > "$scratch/foreign.log" 2>&1; then
+            echo "Unexpected acceptance of a foreign pipej command" >&2
+            exit 1
+          fi
+          grep -F 'A different pipej is already on PATH' "$scratch/foreign.log"
+          test "$(shasum -a 256 "$scratch/foreign/pipej")" = "$expected"
+          test ! -e "$scratch/rejected-foreign/bin/pipej"

@@ -1,0 +1,49 @@
+# Keep the local-only paths out of git archive even if added with git add -f.
+# Keep these rules and .gitignore in sync.
+[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd] export-ignore
+[Aa][Gg][Ee][Nn][Tt][Ss].[Oo][Vv][Ee][Rr][Rr][Ii][Dd][Ee].[Mm][Dd] export-ignore
+[Cc][Ll][Aa][Uu][Dd][Ee].[Mm][Dd] export-ignore
+[Gg][Ee][Mm][Ii][Nn][Ii].[Mm][Dd] export-ignore
+.agents export-ignore
+.codex export-ignore
+.claude export-ignore
+.cursor export-ignore
+.gemini export-ignore
+.continue export-ignore
+.windsurf export-ignore
+.cursorrules export-ignore
+.windsurfrules export-ignore
+.aider.* export-ignore
+.claude.json export-ignore
+.codex.json export-ignore
+.mcp.json export-ignore
+**/.vscode/mcp.json export-ignore
+/.github/copilot-instructions.md export-ignore
+/.github/instructions export-ignore
+/.github/prompts export-ignore
+/.github/agents export-ignore
+
+private export-ignore
+.private export-ignore
+/local export-ignore
+recordings export-ignore
+asmond-record-* export-ignore
+.env export-ignore
+.env.* export-ignore
+.env.example -export-ignore
+*.local.json export-ignore
+*.local.conf export-ignore
+*.secret export-ignore
+*.pem export-ignore
+*.key export-ignore
+*.p12 export-ignore
+*.pfx export-ignore
+/examples/asmond.macmini-ha.json export-ignore
+
+/dist export-ignore
+/coverage.out export-ignore
+*.log export-ignore
+.DS_Store export-ignore
+__pycache__ export-ignore
+*.py[cod] export-ignore
+.venv export-ignore
