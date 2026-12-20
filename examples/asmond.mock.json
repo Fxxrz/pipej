@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "profile": "asmond",
+  "mock": true,
+  "device_id": "07ca2b00517f4ea779533e27",
+  "metric_allowlist": [
+    "cpu_usage", "cpu_power", "gpu_power", "soc_power", "package_power",
+    "ram_used", "ram_used_pct", "ram_pressure", "cpu_temp", "gpu_temp",
+    "max_temp", "battery_charge", "battery_charging", "battery_power", "battery_temp"
+  ],
+  "mqtt": {"address": "127.0.0.1:39188", "local_plaintext": true},
+  "home_assistant": {"prefix": "homeassistant", "device_name": "Generated Asmond fixture"}
+}

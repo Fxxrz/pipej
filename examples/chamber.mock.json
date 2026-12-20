@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "profile": "generic",
+  "mock": true,
+  "device_id": "07ca2b00517f4ea779533e26",
+  "metric_allowlist": ["temperature", "humidity"],
+  "mqtt": {"address": "127.0.0.1:39188", "local_plaintext": true},
+  "generic": {
+    "time_basis": "source_timestamp",
+    "timestamp_path": "/when",
+    "stale_after_ms": 4000,
+    "mock_path": "/mock",
+    "metrics": [
+      {
+        "id": "temperature",
+        "name": "Chamber air",
+        "path": "/air~1sensors/0/temp~0c",
+        "type": "number",
+        "unit": "°C"
+      },
+      {
+        "id": "humidity",
+        "name": "Humidity",
+        "path": "/air~1sensors/0/rh",
+        "available_path": "/air~1sensors/0/rh_ok",
+        "type": "number",
+        "unit": "%"
+      }
+    ]
+  }
+}
